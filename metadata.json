@@ -1,0 +1,6 @@
+{
+  "name": "CargoRate Hub",
+  "description": "Multi-carrier container shipping rate aggregator, surcharge calculator, and Excel comparison portal.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
