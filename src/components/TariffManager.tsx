@@ -1,13 +1,17 @@
 import React, { useRef, useState } from 'react';
 import { Download, Plus, Trash2, Upload } from 'lucide-react';
 import { CONTAINER_OPTIONS, MAJOR_PORTS } from '../data/ports';
+import {
+  buildFallbackTariffTemplateCsv,
+  parseFallbackCsvTariffs,
+  safeJsonFetch,
+} from '../lib/clientRateFallback';
 import type {
   CarrierConnectorStatus,
   CarrierId,
   ContainerSize,
   ContractTariffRow,
   CurrencyCode,
-  
 } from '../shared/types';
 import { PortPicker } from './PortPicker';
 
@@ -65,6 +69,45 @@ export const TariffManager: React.FC<TariffManagerProps> = ({
   );
   const [notes, setNotes] = useState('');
 
+  const [downloadingTemplate, setDownloadingTemplate] = useState(false);
+
+  const handleDownloadTemplate = async () => {
+    setDownloadingTemplate(true);
+    setImportError(null);
+    try {
+      const resp = await fetch('/api/tariffs/template');
+      const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+      if (resp.ok && contentType.includes('spreadsheetml')) {
+        const blob = await resp.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'carrier-contract-rate-template.xlsx';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        return;
+      }
+      const csvBlob = buildFallbackTariffTemplateCsv();
+      const url = URL.createObjectURL(csvBlob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'carrier-contract-rate-template.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setImportNotice('Downloaded CSV rate sheet template.');
+    } catch (err) {
+      setImportError(
+        err instanceof Error ? err.message : 'Failed to download rate sheet template.'
+      );
+    } finally {
+      setDownloadingTemplate(false);
+    }
+  };
+
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -80,23 +123,39 @@ export const TariffManager: React.FC<TariffManagerProps> = ({
         reader.readAsDataURL(file);
       });
 
-      const resp = await fetch('/api/tariffs/import', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fileName: file.name, base64 }),
-      });
+      const res = await safeJsonFetch<{ rows?: ContractTariffRow[]; count?: number }>(
+        '/api/tariffs/import',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fileName: file.name, base64 }),
+        }
+      );
 
-      const data = await resp.json();
-      if (!resp.ok) {
-        throw new Error(data.error || 'Import failed');
+      let parsedRows: ContractTariffRow[] = [];
+
+      if (res.ok && res.data) {
+        parsedRows = res.data.rows ?? [];
+      } else if (res.isMissingApiEndpoint) {
+        if (file.name.toLowerCase().endsWith('.csv')) {
+          const text = await file.text();
+          parsedRows = parseFallbackCsvTariffs(text);
+        } else {
+          throw new Error(
+            'Binary .xlsx import requires deployed /api endpoints. Please upload a .csv file or redeploy the /api routes.'
+          );
+        }
+      } else {
+        throw new Error(res.error || 'Import failed');
       }
-      if (!Array.isArray(data.rows) || data.rows.length === 0) {
+
+      if (parsedRows.length === 0) {
         throw new Error(
-          'No valid tariff rows found. Download the Excel template to verify column headers.'
+          'No valid tariff rows found. Download the template to verify column headers.'
         );
       }
-      onImportTariffs(data.rows);
-      setImportNotice(`Imported ${data.rows.length} contract rate row(s) from ${file.name}.`);
+      onImportTariffs(parsedRows);
+      setImportNotice(`Imported ${parsedRows.length} contract rate row(s) from ${file.name}.`);
     } catch (err) {
       setImportError(err instanceof Error ? err.message : 'Failed to import rate sheet.');
     } finally {
@@ -156,13 +215,15 @@ export const TariffManager: React.FC<TariffManagerProps> = ({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <a
-              href="/api/tariffs/template"
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap"
+            <button
+              type="button"
+              onClick={handleDownloadTemplate}
+              disabled={downloadingTemplate}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap disabled:opacity-60"
             >
               <Download className="w-3.5 h-3.5" />
-              Download Template (.xlsx)
-            </a>
+              {downloadingTemplate ? 'Downloading...' : 'Download Template (.xlsx)'}
+            </button>
             <button
               type="button"
               onClick={() => fileRef.current?.click()}

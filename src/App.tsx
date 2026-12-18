@@ -9,8 +9,10 @@ import {
   LogOut,
   Menu,
   Search,
+  ShieldCheck,
   X,
 } from 'lucide-react';
+import { AdminPortalView } from './components/AdminPortalView';
 import { CombinedRateSheet } from './components/CombinedRateSheet';
 import { ConnectorHub } from './components/ConnectorHub';
 import { LoginScreen } from './components/LoginScreen';
@@ -19,11 +21,19 @@ import { ShipmentSearchForm } from './components/ShipmentSearchForm';
 import { TariffManager } from './components/TariffManager';
 import { auth } from './firebase';
 import {
+  buildFallbackExcelSpreadsheetXml,
+  computeFallbackSearch,
+  getFallbackConnectors,
+  safeJsonFetch,
+} from './lib/clientRateFallback';
+import {
   clearUserTariffs,
   deleteUserLane,
   deleteUserTariff,
   loadUserSavedLanes,
   loadUserTariffs,
+  logUserRateSearch,
+  resubmitAccessRequest,
   saveUserLane,
   saveUserTariff,
   saveUserTariffsBatch,
@@ -39,7 +49,7 @@ import type {
   ShipmentQuery,
 } from './shared/types';
 
-type ActiveTab = 'compare' | 'tariffs' | 'connectors' | 'lanes';
+type ActiveTab = 'compare' | 'tariffs' | 'connectors' | 'lanes' | 'admin';
 
 const LEGACY_TARIFFS_KEY = 'cargorate_contract_tariffs_v1';
 const LEGACY_LANES_KEY = 'cargorate_saved_lanes_v1';
@@ -107,23 +117,30 @@ export default function App() {
   };
 
   const fetchConnectors = useCallback(async () => {
-    try {
-      const resp = await fetch('/api/connectors');
-      if (resp.ok) {
-        const data = await resp.json();
-        setConnectors(data.connectors ?? []);
-      }
-    } catch {
-      // Handled gracefully
+    const res = await safeJsonFetch<{ connectors?: CarrierConnectorStatus[] }>(
+      '/api/connectors'
+    );
+    if (res.ok && res.data?.connectors) {
+      setConnectors(res.data.connectors);
+    } else if (res.isMissingApiEndpoint) {
+      setConnectors(getFallbackConnectors());
     }
   }, []);
 
   const runSearch = useCallback(
-    async (targetQuery: ShipmentQuery, currentTariffs: ContractTariffRow[]) => {
+    async (
+      targetQuery: ShipmentQuery,
+      currentTariffs: ContractTariffRow[],
+      recordAuditLog = true
+    ) => {
       setIsLoading(true);
       setErrorMsg(null);
       try {
-        const resp = await fetch('/api/rates/search', {
+        const res = await safeJsonFetch<{
+          results?: CarrierRateResult[];
+          fx?: FxRatesSnapshot;
+          fetchedAt?: string;
+        }>('/api/rates/search', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -131,13 +148,32 @@ export default function App() {
             contractTariffs: currentTariffs,
           }),
         });
-        const data = await resp.json();
-        if (!resp.ok) {
-          throw new Error(data.error || 'Failed to fetch carrier rates.');
+
+        let finalResults: CarrierRateResult[] = [];
+        let finalFx: FxRatesSnapshot | null = null;
+        let finalTime = new Date().toISOString();
+
+        if (res.ok && res.data) {
+          finalResults = res.data.results ?? [];
+          finalFx = res.data.fx ?? null;
+          finalTime = res.data.fetchedAt ?? finalTime;
+        } else if (res.isMissingApiEndpoint) {
+          const fallback = await computeFallbackSearch(targetQuery, currentTariffs);
+          finalResults = fallback.results;
+          finalFx = fallback.fx;
+        } else {
+          throw new Error(res.error || 'Failed to fetch carrier rates.');
         }
-        setResults(data.results ?? []);
-        setFx(data.fx ?? null);
-        setFetchedAt(data.fetchedAt ?? new Date().toISOString());
+
+        setResults(finalResults);
+        setFx(finalFx);
+        setFetchedAt(finalTime);
+
+        if (recordAuditLog && auth.currentUser) {
+          void logUserRateSearch(auth.currentUser, targetQuery, finalResults).catch(
+            () => {}
+          );
+        }
       } catch (err) {
         setErrorMsg(
           err instanceof Error ? err.message : 'Unable to reach carrier rate service.'
@@ -149,6 +185,38 @@ export default function App() {
     []
   );
 
+  const hydrateApprovedWorkspace = useCallback(
+    async (user: User) => {
+      let [loadedTariffs, loadedLanes] = await Promise.all([
+        loadUserTariffs(user.uid),
+        loadUserSavedLanes(user.uid),
+      ]);
+
+      // Migrate any pre-Firebase local tariffs/lanes once on first sign-in
+      const legacyTariffs = readLegacyStorage<ContractTariffRow>(LEGACY_TARIFFS_KEY);
+      if (legacyTariffs.length > 0 && loadedTariffs.length === 0) {
+        const migrated = await saveUserTariffsBatch(user.uid, legacyTariffs);
+        loadedTariffs = migrated;
+        localStorage.removeItem(LEGACY_TARIFFS_KEY);
+      }
+
+      const legacyLanes = readLegacyStorage<SavedLanePreset>(LEGACY_LANES_KEY);
+      if (legacyLanes.length > 0 && loadedLanes.length === 0) {
+        const migratedLanes = await Promise.all(
+          legacyLanes.slice(0, 25).map((lane) => saveUserLane(user.uid, lane))
+        );
+        loadedLanes = migratedLanes;
+        localStorage.removeItem(LEGACY_LANES_KEY);
+      }
+
+      setTariffs(loadedTariffs);
+      setSavedLanes(loadedLanes);
+      await fetchConnectors();
+      await runSearch(DEFAULT_QUERY, loadedTariffs, false);
+    },
+    [fetchConnectors, runSearch]
+  );
+
   // Firebase Auth Gate + User Registration + Login Log + Private Data Hydrate
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
@@ -158,6 +226,7 @@ export default function App() {
         setTariffs([]);
         setSavedLanes([]);
         setResults([]);
+        setActiveTab('compare');
         setAuthReady(true);
         setSyncingAccount(false);
         return;
@@ -173,32 +242,7 @@ export default function App() {
         setUserRecord(access);
 
         if (access.accessStatus === 'approved') {
-          let [loadedTariffs, loadedLanes] = await Promise.all([
-            loadUserTariffs(user.uid),
-            loadUserSavedLanes(user.uid),
-          ]);
-
-          // Migrate any pre-Firebase local tariffs/lanes once on first sign-in
-          const legacyTariffs = readLegacyStorage<ContractTariffRow>(LEGACY_TARIFFS_KEY);
-          if (legacyTariffs.length > 0 && loadedTariffs.length === 0) {
-            const migrated = await saveUserTariffsBatch(user.uid, legacyTariffs);
-            loadedTariffs = migrated;
-            localStorage.removeItem(LEGACY_TARIFFS_KEY);
-          }
-
-          const legacyLanes = readLegacyStorage<SavedLanePreset>(LEGACY_LANES_KEY);
-          if (legacyLanes.length > 0 && loadedLanes.length === 0) {
-            const migratedLanes = await Promise.all(
-              legacyLanes.slice(0, 25).map((lane) => saveUserLane(user.uid, lane))
-            );
-            loadedLanes = migratedLanes;
-            localStorage.removeItem(LEGACY_LANES_KEY);
-          }
-
-          setTariffs(loadedTariffs);
-          setSavedLanes(loadedLanes);
-          await fetchConnectors();
-          await runSearch(DEFAULT_QUERY, loadedTariffs);
+          await hydrateApprovedWorkspace(user);
         }
       } catch (err) {
         setErrorMsg(
@@ -211,7 +255,7 @@ export default function App() {
     });
 
     return () => unsubscribe();
-  }, [fetchConnectors, runSearch]);
+  }, [hydrateApprovedWorkspace]);
 
   const handleSignOut = async () => {
     if (currentUser && typeof sessionStorage !== 'undefined') {
@@ -229,19 +273,49 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ query, results }),
       });
-      if (!resp.ok) {
-        throw new Error('Failed to generate Excel file.');
+      const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+
+      if (resp.ok && contentType.includes('spreadsheetml')) {
+        const blob = await resp.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `shipping-rates-${query.originCode}-${query.destinationCode}-${query.containerSize}.xlsx`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast('Exported combined Excel workbook (.xlsx)');
+        return;
       }
-      const blob = await resp.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `shipping-rates-${query.originCode}-${query.destinationCode}-${query.containerSize}.xlsx`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-      showToast('Exported combined Excel workbook (.xlsx)');
+
+      if (
+        resp.status === 404 ||
+        contentType.includes('text/plain') ||
+        contentType.includes('text/html')
+      ) {
+        const fallbackBlob = buildFallbackExcelSpreadsheetXml(query, results);
+        const url = URL.createObjectURL(fallbackBlob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `shipping-rates-${query.originCode}-${query.destinationCode}-${query.containerSize}.xls`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast('Exported combined Excel workbook (.xls)');
+        return;
+      }
+
+      const rawText = await resp.text();
+      let errMessage = 'Failed to generate Excel file.';
+      try {
+        const parsed = JSON.parse(rawText) as { error?: string };
+        if (parsed.error) errMessage = parsed.error;
+      } catch {
+        if (rawText.trim()) errMessage = rawText.trim().slice(0, 140);
+      }
+      throw new Error(errMessage);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Export failed.');
     } finally {
@@ -275,26 +349,38 @@ export default function App() {
       customerCode?: string;
     }
   ) => {
-    const resp = await fetch(`/api/connectors/${carrierId}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(creds),
-    });
-    if (resp.ok) {
-      const data = await resp.json();
-      setConnectors(data.connectors ?? []);
+    const res = await safeJsonFetch<{ connectors?: CarrierConnectorStatus[] }>(
+      `/api/connectors/${carrierId}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(creds),
+      }
+    );
+    if (res.ok && res.data) {
+      setConnectors(res.data.connectors ?? []);
       showToast('Session API credentials updated');
       runSearch(query, tariffs);
+    } else if (res.isMissingApiEndpoint) {
+      setErrorMsg(
+        'Live carrier API credential storage requires deployed /api endpoints. Your Contract Rate Sheets still work normally.'
+      );
+    } else {
+      setErrorMsg(res.error || 'Failed to update API credentials.');
     }
   };
 
   const handleClearCredentials = async (carrierId: CarrierId) => {
-    const resp = await fetch(`/api/connectors/${carrierId}`, { method: 'DELETE' });
-    if (resp.ok) {
-      const data = await resp.json();
-      setConnectors(data.connectors ?? []);
+    const res = await safeJsonFetch<{ connectors?: CarrierConnectorStatus[] }>(
+      `/api/connectors/${carrierId}`,
+      { method: 'DELETE' }
+    );
+    if (res.ok && res.data) {
+      setConnectors(res.data.connectors ?? []);
       showToast('Cleared session credentials');
       runSearch(query, tariffs);
+    } else if (!res.isMissingApiEndpoint && res.error) {
+      setErrorMsg(res.error);
     }
   };
 
@@ -325,7 +411,7 @@ export default function App() {
     );
   }
 
-  // Future-ready Admin Approval status gate
+  // Admin Approval Gate (pending / declined / restricted / suspended / banned)
   if (userRecord && userRecord.accessStatus !== 'approved') {
     return (
       <LoginScreen
@@ -334,10 +420,31 @@ export default function App() {
         }}
         blockedStatus={userRecord.accessStatus}
         userEmail={currentUser.email}
+        statusReason={userRecord.statusReason}
+        requestNote={userRecord.requestNote}
+        resubmitCount={userRecord.resubmitCount}
+        onResubmitRequest={async (note) => {
+          const updated = await resubmitAccessRequest(
+            currentUser,
+            note,
+            userRecord.resubmitCount
+          );
+          setUserRecord((prev) => (prev ? { ...prev, ...updated } : updated));
+        }}
+        onRefreshStatus={async () => {
+          const refreshed = await syncUserAccountAndLogLogin(currentUser, false);
+          setUserRecord(refreshed);
+          if (refreshed.accessStatus === 'approved') {
+            await hydrateApprovedWorkspace(currentUser);
+          }
+        }}
       />
     );
   }
 
+  const isAdminUser = Boolean(
+    userRecord && (userRecord.role === 'admin' || userRecord.hasAdminGrant)
+  );
   const activeApiCount = connectors.filter((c) => c.configured).length;
 
   const navItems: Array<{
@@ -369,6 +476,15 @@ export default function App() {
       icon: <Bookmark className="w-4 h-4" />,
       meta: savedLanes.length > 0 ? String(savedLanes.length) : undefined,
     },
+    ...(isAdminUser
+      ? [
+          {
+            id: 'admin' as ActiveTab,
+            label: 'Admin Portal',
+            icon: <ShieldCheck className="w-4 h-4" />,
+          },
+        ]
+      : []),
   ];
 
   const breadcrumbLabel =
@@ -624,6 +740,14 @@ export default function App() {
                 await deleteUserLane(currentUser.uid, id);
                 setSavedLanes((prev) => prev.filter((l) => l.id !== id));
               }}
+            />
+          )}
+
+          {activeTab === 'admin' && isAdminUser && (
+            <AdminPortalView
+              currentAdminUid={currentUser.uid}
+              currentAdminEmail={currentUser.email || ''}
+              onNotify={showToast}
             />
           )}
         </main>

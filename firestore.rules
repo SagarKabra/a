@@ -45,15 +45,33 @@ service cloud.firestore {
     }
 
     // --- Entity Validation Blueprints ---
+    function isValidAdminMarker(data) {
+      return data.keys().hasAll(['uid', 'grantedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'grantedBy', 'grantedAt']) &&
+        isValidId(data.uid) &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 254)) &&
+        (!('grantedBy' in data) || (data.grantedBy is string && data.grantedBy.size() <= 254)) &&
+        data.grantedAt is timestamp;
+    }
+
     function isValidUserAccount(data) {
       return data.keys().hasAll(['uid', 'displayName', 'role', 'accessStatus', 'createdAt', 'lastLoginAt']) &&
-        data.keys().hasOnly(['uid', 'displayName', 'role', 'accessStatus', 'createdAt', 'lastLoginAt']) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'role', 'accessStatus', 'createdAt', 'lastLoginAt',
+          'statusReason', 'requestNote', 'requestedAt', 'statusUpdatedAt', 'statusUpdatedBy', 'resubmitCount'
+        ]) &&
         isValidId(data.uid) &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
         data.role in ['admin', 'member'] &&
-        data.accessStatus in ['approved', 'pending', 'revoked'] &&
+        data.accessStatus in ['approved', 'pending', 'declined', 'restricted', 'suspended', 'banned', 'revoked'] &&
         data.createdAt is timestamp &&
-        data.lastLoginAt is timestamp;
+        data.lastLoginAt is timestamp &&
+        (!('statusReason' in data) || (data.statusReason is string && data.statusReason.size() <= 300)) &&
+        (!('requestNote' in data) || (data.requestNote is string && data.requestNote.size() <= 300)) &&
+        (!('requestedAt' in data) || data.requestedAt is timestamp) &&
+        (!('statusUpdatedAt' in data) || data.statusUpdatedAt is timestamp) &&
+        (!('statusUpdatedBy' in data) || (data.statusUpdatedBy is string && data.statusUpdatedBy.size() <= 254)) &&
+        (!('resubmitCount' in data) || (data.resubmitCount is number && data.resubmitCount >= 0 && data.resubmitCount <= 100));
     }
 
     function isValidPrivateProfile(data) {
@@ -159,10 +177,50 @@ service cloud.firestore {
         data.loginAt is timestamp;
     }
 
+    function isValidSearchLog(data) {
+      return data.keys().hasAll([
+          'id', 'uid', 'displayName', 'userEmail', 'originCode', 'originName',
+          'destinationCode', 'destinationName', 'containerSize', 'quantity',
+          'serviceTerm', 'cargoNature', 'currency', 'quotedCount', 'rateLines', 'searchedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'uid', 'displayName', 'userEmail', 'originCode', 'originName',
+          'destinationCode', 'destinationName', 'containerSize', 'quantity',
+          'serviceTerm', 'cargoNature', 'currency', 'quotedCount',
+          'bestCarrierName', 'bestTotalCost', 'rateLines', 'searchedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 254 &&
+        data.originCode is string && data.originCode.matches('^[A-Z0-9]{4,8}$') &&
+        data.originName is string && data.originName.size() >= 1 && data.originName.size() <= 120 &&
+        data.destinationCode is string && data.destinationCode.matches('^[A-Z0-9]{4,8}$') &&
+        data.destinationName is string && data.destinationName.size() >= 1 && data.destinationName.size() <= 120 &&
+        data.containerSize in ['20GP', '40GP', '40HC', '45HC', '20RF', '40RF', '20OT', '40OT', '20FR', '40FR'] &&
+        data.quantity is number && data.quantity >= 1 && data.quantity <= 100 &&
+        data.serviceTerm in ['CY-CY', 'DOOR-CY', 'CY-DOOR', 'DOOR-DOOR'] &&
+        data.cargoNature in ['GENERAL', 'REEFER', 'HAZARDOUS', 'OOG'] &&
+        data.currency in ['USD', 'EUR', 'INR', 'GBP'] &&
+        data.quotedCount is number && data.quotedCount >= 0 && data.quotedCount <= 20 &&
+        (!('bestCarrierName' in data) || (data.bestCarrierName is string && data.bestCarrierName.size() <= 80)) &&
+        (!('bestTotalCost' in data) || (data.bestTotalCost is number && data.bestTotalCost >= 0 && data.bestTotalCost <= 100000000)) &&
+        data.rateLines is list && data.rateLines.size() <= 9 &&
+        (data.rateLines.size() == 0 || (data.rateLines[0] is string && data.rateLines[0].size() <= 160)) &&
+        data.searchedAt is timestamp;
+    }
+
     // --- Collection Rules ---
     match /admins/{adminUid} {
       allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
-      allow list, create, update, delete: if false;
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(adminUid) &&
+        isValidAdminMarker(incoming()) &&
+        incoming().uid == adminUid &&
+        incoming().grantedAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(adminUid) && adminUid != request.auth.uid;
     }
 
     match /users/{uid} {
@@ -176,18 +234,40 @@ service cloud.firestore {
         incoming().uid == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().lastLoginAt == request.time &&
-        incoming().accessStatus == 'approved' &&
-        (incoming().role == 'member' || (incoming().role == 'admin' && isAdmin()));
+        (!('requestedAt' in incoming()) || incoming().requestedAt == request.time) &&
+        (!('statusUpdatedAt' in incoming()) || incoming().statusUpdatedAt == request.time) &&
+        (
+          (isAdmin() && incoming().accessStatus == 'approved' && incoming().role == 'admin') ||
+          (incoming().accessStatus == 'pending' && incoming().role == 'member')
+        );
 
       allow update: if isVerifiedUser() &&
         isValidId(uid) &&
         isValidUserAccount(incoming()) &&
         incoming().uid == existing().uid &&
         incoming().createdAt == existing().createdAt &&
-        incoming().lastLoginAt == request.time &&
         (
-          isAdmin() ||
-          (isOwner(uid) && existing().accessStatus == 'approved' && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'lastLoginAt']))
+          (
+            isAdmin() &&
+            (!('statusUpdatedAt' in incoming()) || incoming().statusUpdatedAt == request.time)
+          ) ||
+          (
+            isOwner(uid) &&
+            existing().accessStatus in ['approved', 'pending'] &&
+            incoming().lastLoginAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'lastLoginAt'])
+          ) ||
+          (
+            isOwner(uid) &&
+            existing().accessStatus == 'declined' &&
+            incoming().accessStatus == 'pending' &&
+            incoming().role == existing().role &&
+            incoming().lastLoginAt == request.time &&
+            incoming().requestedAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'accessStatus', 'requestNote', 'requestedAt', 'lastLoginAt', 'displayName', 'resubmitCount'
+            ])
+          )
         );
 
       allow delete: if false;
@@ -294,6 +374,23 @@ service cloud.firestore {
         incoming().uid == request.auth.uid &&
         incoming().email == request.auth.token.email &&
         incoming().loginAt == request.time;
+
+      allow update, delete: if false;
+    }
+
+    // Immutable rate comparison search logs for admin monitoring
+    match /searchLogs/{logId} {
+      allow get: if isValidId(logId) && isSignedIn() && (existing().uid == request.auth.uid || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && existing().uid == request.auth.uid);
+
+      allow create: if isVerifiedUser() &&
+        isValidId(logId) &&
+        isValidSearchLog(incoming()) &&
+        incoming().id == logId &&
+        incoming().uid == request.auth.uid &&
+        incoming().userEmail == request.auth.token.email &&
+        incoming().searchedAt == request.time &&
+        isUserApproved(request.auth.uid);
 
       allow update, delete: if false;
     }

@@ -2,13 +2,22 @@
   "entities": {
     "UserAccount": {
       "title": "UserAccount",
-      "description": "User access status and role metadata for CargoRate Hub.",
+      "description": "User access status, moderation metadata, and role for CargoRate Hub.",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
         "role": { "type": "string", "enum": ["admin", "member"] },
-        "accessStatus": { "type": "string", "enum": ["approved", "pending", "revoked"] },
+        "accessStatus": {
+          "type": "string",
+          "enum": ["approved", "pending", "declined", "restricted", "suspended", "banned", "revoked"]
+        },
+        "statusReason": { "type": "string", "maxLength": 300 },
+        "requestNote": { "type": "string", "maxLength": 300 },
+        "requestedAt": { "type": "string", "format": "date-time" },
+        "statusUpdatedAt": { "type": "string", "format": "date-time" },
+        "statusUpdatedBy": { "type": "string", "maxLength": 254 },
+        "resubmitCount": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },
         "lastLoginAt": { "type": "string", "format": "date-time" }
       },
@@ -31,7 +40,9 @@
       "description": "Trusted admin grant marker keyed by user UID.",
       "type": "object",
       "properties": {
-        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 254 },
+        "grantedBy": { "type": "string", "maxLength": 254 },
         "grantedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "grantedAt"]
@@ -112,12 +123,55 @@
         "loginAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "email", "displayName", "providerId", "userAgent", "loginAt"]
+    },
+    "SearchLog": {
+      "title": "SearchLog",
+      "description": "Audit log of rate comparison searches and summary quotes per user for admin oversight.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "userEmail": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "originCode": { "type": "string", "minLength": 4, "maxLength": 8, "pattern": "^[A-Z0-9]{4,8}$" },
+        "originName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "destinationCode": { "type": "string", "minLength": 4, "maxLength": 8, "pattern": "^[A-Z0-9]{4,8}$" },
+        "destinationName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "containerSize": { "type": "string", "enum": ["20GP", "40GP", "40HC", "45HC", "20RF", "40RF", "20OT", "40OT", "20FR", "40FR"] },
+        "quantity": { "type": "number" },
+        "serviceTerm": { "type": "string", "enum": ["CY-CY", "DOOR-CY", "CY-DOOR", "DOOR-DOOR"] },
+        "cargoNature": { "type": "string", "enum": ["GENERAL", "REEFER", "HAZARDOUS", "OOG"] },
+        "currency": { "type": "string", "enum": ["USD", "EUR", "INR", "GBP"] },
+        "quotedCount": { "type": "number" },
+        "bestCarrierName": { "type": "string", "maxLength": 80 },
+        "bestTotalCost": { "type": "number" },
+        "rateLines": { "type": "array" },
+        "searchedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "uid",
+        "displayName",
+        "userEmail",
+        "originCode",
+        "originName",
+        "destinationCode",
+        "destinationName",
+        "containerSize",
+        "quantity",
+        "serviceTerm",
+        "cargoNature",
+        "currency",
+        "quotedCount",
+        "rateLines",
+        "searchedAt"
+      ]
     }
   },
   "firestore": {
     "/users/{uid}": {
       "schema": { "$ref": "#/entities/UserAccount" },
-      "description": "User role and approval status document."
+      "description": "User role, approval status, and moderation history document."
     },
     "/users/{uid}/private/{docId}": {
       "schema": { "$ref": "#/entities/UserPrivateProfile" },
@@ -133,11 +187,15 @@
     },
     "/admins/{adminUid}": {
       "schema": { "$ref": "#/entities/AdminMarker" },
-      "description": "Trusted admin UID registry."
+      "description": "Trusted admin UID registry manageable by existing admins."
     },
     "/loginLogs/{logId}": {
       "schema": { "$ref": "#/entities/LoginLog" },
-      "description": "Immutable login history logs for future admin tracking."
+      "description": "Immutable login history logs for admin audit."
+    },
+    "/searchLogs/{logId}": {
+      "schema": { "$ref": "#/entities/SearchLog" },
+      "description": "Immutable rate search history and quoted summaries per user for admin visibility."
     }
   }
 }
