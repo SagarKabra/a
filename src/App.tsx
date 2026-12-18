@@ -1,18 +1,35 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import type { User } from 'firebase/auth';
+import { onAuthStateChanged, signOut } from 'firebase/auth';
 import {
   Anchor,
   Bookmark,
   FileSpreadsheet,
   KeyRound,
+  LogOut,
   Menu,
   Search,
   X,
 } from 'lucide-react';
 import { CombinedRateSheet } from './components/CombinedRateSheet';
 import { ConnectorHub } from './components/ConnectorHub';
+import { LoginScreen } from './components/LoginScreen';
 import { SavedLanesView, type SavedLanePreset } from './components/SavedLanesView';
 import { ShipmentSearchForm } from './components/ShipmentSearchForm';
 import { TariffManager } from './components/TariffManager';
+import { auth } from './firebase';
+import {
+  clearUserTariffs,
+  deleteUserLane,
+  deleteUserTariff,
+  loadUserSavedLanes,
+  loadUserTariffs,
+  saveUserLane,
+  saveUserTariff,
+  saveUserTariffsBatch,
+  syncUserAccountAndLogLogin,
+  type UserAccessRecord,
+} from './services/firestoreWorkspace';
 import type {
   CarrierConnectorStatus,
   CarrierId,
@@ -24,8 +41,8 @@ import type {
 
 type ActiveTab = 'compare' | 'tariffs' | 'connectors' | 'lanes';
 
-const STORAGE_TARIFFS_KEY = 'cargorate_contract_tariffs_v1';
-const STORAGE_LANES_KEY = 'cargorate_saved_lanes_v1';
+const LEGACY_TARIFFS_KEY = 'cargorate_contract_tariffs_v1';
+const LEGACY_LANES_KEY = 'cargorate_saved_lanes_v1';
 
 const DEFAULT_QUERY: ShipmentQuery = {
   originCode: 'INNSA',
@@ -44,26 +61,29 @@ const DEFAULT_QUERY: ShipmentQuery = {
   includeLocalCharges: true,
 };
 
-function readStorage<T>(key: string, fallback: T): T {
+function readLegacyStorage<T>(key: string): T[] {
   try {
     const raw = localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : fallback;
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
   } catch {
-    return fallback;
+    return [];
   }
 }
 
 export default function App() {
+  const [authReady, setAuthReady] = useState(false);
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [userRecord, setUserRecord] = useState<UserAccessRecord | null>(null);
+  const [syncingAccount, setSyncingAccount] = useState(false);
+  const explicitSignInRef = useRef(false);
+
   const [activeTab, setActiveTab] = useState<ActiveTab>('compare');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [query, setQuery] = useState<ShipmentQuery>(DEFAULT_QUERY);
-  const [tariffs, setTariffs] = useState<ContractTariffRow[]>(() =>
-    readStorage<ContractTariffRow[]>(STORAGE_TARIFFS_KEY, [])
-  );
-  const [savedLanes, setSavedLanes] = useState<SavedLanePreset[]>(() =>
-    readStorage<SavedLanePreset[]>(STORAGE_LANES_KEY, [])
-  );
+  const [tariffs, setTariffs] = useState<ContractTariffRow[]>([]);
+  const [savedLanes, setSavedLanes] = useState<SavedLanePreset[]>([]);
 
   const [connectors, setConnectors] = useState<CarrierConnectorStatus[]>([]);
   const [results, setResults] = useState<CarrierRateResult[]>([]);
@@ -80,22 +100,6 @@ export default function App() {
   const [prefillTariffCarrier, setPrefillTariffCarrier] = useState<CarrierId | undefined>(
     undefined
   );
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_TARIFFS_KEY, JSON.stringify(tariffs));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [tariffs]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_LANES_KEY, JSON.stringify(savedLanes));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [savedLanes]);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -145,10 +149,76 @@ export default function App() {
     []
   );
 
+  // Firebase Auth Gate + User Registration + Login Log + Private Data Hydrate
   useEffect(() => {
-    fetchConnectors();
-    runSearch(DEFAULT_QUERY, readStorage<ContractTariffRow[]>(STORAGE_TARIFFS_KEY, []));
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      setCurrentUser(user);
+      if (!user) {
+        setUserRecord(null);
+        setTariffs([]);
+        setSavedLanes([]);
+        setResults([]);
+        setAuthReady(true);
+        setSyncingAccount(false);
+        return;
+      }
+
+      setSyncingAccount(true);
+      setErrorMsg(null);
+      try {
+        const forceLog = explicitSignInRef.current;
+        explicitSignInRef.current = false;
+
+        const access = await syncUserAccountAndLogLogin(user, forceLog);
+        setUserRecord(access);
+
+        if (access.accessStatus === 'approved') {
+          let [loadedTariffs, loadedLanes] = await Promise.all([
+            loadUserTariffs(user.uid),
+            loadUserSavedLanes(user.uid),
+          ]);
+
+          // Migrate any pre-Firebase local tariffs/lanes once on first sign-in
+          const legacyTariffs = readLegacyStorage<ContractTariffRow>(LEGACY_TARIFFS_KEY);
+          if (legacyTariffs.length > 0 && loadedTariffs.length === 0) {
+            const migrated = await saveUserTariffsBatch(user.uid, legacyTariffs);
+            loadedTariffs = migrated;
+            localStorage.removeItem(LEGACY_TARIFFS_KEY);
+          }
+
+          const legacyLanes = readLegacyStorage<SavedLanePreset>(LEGACY_LANES_KEY);
+          if (legacyLanes.length > 0 && loadedLanes.length === 0) {
+            const migratedLanes = await Promise.all(
+              legacyLanes.slice(0, 25).map((lane) => saveUserLane(user.uid, lane))
+            );
+            loadedLanes = migratedLanes;
+            localStorage.removeItem(LEGACY_LANES_KEY);
+          }
+
+          setTariffs(loadedTariffs);
+          setSavedLanes(loadedLanes);
+          await fetchConnectors();
+          await runSearch(DEFAULT_QUERY, loadedTariffs);
+        }
+      } catch (err) {
+        setErrorMsg(
+          err instanceof Error ? err.message : 'Could not sync your Firebase workspace.'
+        );
+      } finally {
+        setSyncingAccount(false);
+        setAuthReady(true);
+      }
+    });
+
+    return () => unsubscribe();
   }, [fetchConnectors, runSearch]);
+
+  const handleSignOut = async () => {
+    if (currentUser && typeof sessionStorage !== 'undefined') {
+      sessionStorage.removeItem(`cargorate_login_logged_${currentUser.uid}`);
+    }
+    await signOut(auth);
+  };
 
   const handleExportExcel = async () => {
     if (results.length === 0) return;
@@ -179,15 +249,21 @@ export default function App() {
     }
   };
 
-  const handleSaveLane = () => {
+  const handleSaveLane = async () => {
+    if (!currentUser) return;
     const preset: SavedLanePreset = {
-      id: `lane-${Date.now()}`,
-      label: `${query.originCode} → ${query.destinationCode}`,
+      id: `lane_${Date.now()}`,
+      label: `${query.originCode} -> ${query.destinationCode}`,
       savedAt: new Date().toISOString(),
       query: { ...query },
     };
-    setSavedLanes((prev) => [preset, ...prev]);
-    showToast(`Saved lane ${query.originCode} → ${query.destinationCode}`);
+    try {
+      const saved = await saveUserLane(currentUser.uid, preset);
+      setSavedLanes((prev) => [saved, ...prev]);
+      showToast(`Saved lane ${query.originCode} → ${query.destinationCode} to Firebase`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to save lane.');
+    }
   };
 
   const handleSaveCredentials = async (
@@ -221,6 +297,46 @@ export default function App() {
       runSearch(query, tariffs);
     }
   };
+
+  // Auth loading gate
+  if (!authReady || syncingAccount) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div className="bg-white border border-slate-200 rounded-lg px-6 py-5 flex items-center gap-3">
+          <Anchor className="w-5 h-5 text-sky-700 animate-pulse" />
+          <div className="text-xs font-medium text-slate-700">
+            {syncingAccount
+              ? 'Syncing your Google account & private freight workspace...'
+              : 'Checking session...'}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Mandatory Google Login screen
+  if (!currentUser) {
+    return (
+      <LoginScreen
+        onExplicitGoogleSignIn={() => {
+          explicitSignInRef.current = true;
+        }}
+      />
+    );
+  }
+
+  // Future-ready Admin Approval status gate
+  if (userRecord && userRecord.accessStatus !== 'approved') {
+    return (
+      <LoginScreen
+        onExplicitGoogleSignIn={() => {
+          explicitSignInRef.current = true;
+        }}
+        blockedStatus={userRecord.accessStatus}
+        userEmail={currentUser.email}
+      />
+    );
+  }
 
   const activeApiCount = connectors.filter((c) => c.configured).length;
 
@@ -301,9 +417,21 @@ export default function App() {
           })}
         </nav>
 
-        <div className="p-4 border-t border-slate-800 text-[11px] text-slate-400 space-y-1">
-          <div className="font-medium text-slate-300">9 Carrier Lines · 135+ Ports</div>
-          <div>Maersk · Hapag-Lloyd · CMA CGM · MSC · Evergreen · ONE · Onego · Wan Hai · COSCO</div>
+        <div className="p-4 border-t border-slate-800 space-y-3">
+          <div className="text-[11px] text-slate-400 space-y-0.5">
+            <div className="font-medium text-slate-200 truncate">
+              {currentUser.displayName || 'Signed-in User'}
+            </div>
+            <div className="truncate">{currentUser.email}</div>
+          </div>
+          <button
+            type="button"
+            onClick={handleSignOut}
+            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-200 bg-slate-800 rounded-md hover:bg-slate-700 transition-colors"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            Sign Out
+          </button>
         </div>
       </aside>
 
@@ -347,6 +475,19 @@ export default function App() {
                 </button>
               ))}
             </nav>
+            <div className="p-4 border-t border-slate-800 space-y-2.5">
+              <div className="text-[11px] text-slate-300 truncate">
+                {currentUser.email}
+              </div>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-200 bg-slate-800 rounded-md hover:bg-slate-700"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                Sign Out
+              </button>
+            </div>
           </aside>
         </div>
       )}
@@ -433,22 +574,29 @@ export default function App() {
               prefillOrigin={query.originCode}
               prefillDestination={query.destinationCode}
               prefillContainer={query.containerSize}
-              onAddTariff={(row) => {
-                const next = [row, ...tariffs];
+              onAddTariff={async (row) => {
+                const saved = await saveUserTariff(currentUser.uid, row);
+                const next = [saved, ...tariffs];
                 setTariffs(next);
                 runSearch(query, next);
               }}
-              onImportTariffs={(rows) => {
-                const next = [...rows, ...tariffs];
+              onImportTariffs={async (rows) => {
+                const savedRows = await saveUserTariffsBatch(currentUser.uid, rows);
+                const next = [...savedRows, ...tariffs];
                 setTariffs(next);
                 runSearch(query, next);
               }}
-              onDeleteTariff={(id) => {
+              onDeleteTariff={async (id) => {
+                await deleteUserTariff(currentUser.uid, id);
                 const next = tariffs.filter((t) => t.id !== id);
                 setTariffs(next);
                 runSearch(query, next);
               }}
-              onClearAll={() => {
+              onClearAll={async () => {
+                await clearUserTariffs(
+                  currentUser.uid,
+                  tariffs.map((t) => t.id)
+                );
                 setTariffs([]);
                 runSearch(query, []);
               }}
@@ -472,9 +620,10 @@ export default function App() {
                 setActiveTab('compare');
                 runSearch(laneQuery, tariffs);
               }}
-              onDeleteLane={(id) =>
-                setSavedLanes((prev) => prev.filter((l) => l.id !== id))
-              }
+              onDeleteLane={async (id) => {
+                await deleteUserLane(currentUser.uid, id);
+                setSavedLanes((prev) => prev.filter((l) => l.id !== id));
+              }}
             />
           )}
         </main>

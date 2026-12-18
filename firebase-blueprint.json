@@ -1,0 +1,143 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "User access status and role metadata for CargoRate Hub.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "member"] },
+        "accessStatus": { "type": "string", "enum": ["approved", "pending", "revoked"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "lastLoginAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "accessStatus", "createdAt", "lastLoginAt"]
+    },
+    "UserPrivateProfile": {
+      "title": "UserPrivateProfile",
+      "description": "Isolated PII profile record for an authenticated user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "photoUrl": { "type": "string", "maxLength": 1000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Trusted admin grant marker keyed by user UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "grantedAt"]
+    },
+    "ContractTariff": {
+      "title": "ContractTariff",
+      "description": "Private negotiated carrier contract tariff row owned by a user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "carrierId": { "type": "string", "enum": ["maersk", "hlag", "cma", "msc", "evergreen", "one", "onego", "wanhai", "cosco"] },
+        "carrierName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "originCode": { "type": "string", "minLength": 4, "maxLength": 8, "pattern": "^[A-Z0-9]{4,8}$" },
+        "destinationCode": { "type": "string", "minLength": 4, "maxLength": 8, "pattern": "^[A-Z0-9]{4,8}$" },
+        "containerSize": { "type": "string", "enum": ["20GP", "40GP", "40HC", "45HC", "20RF", "40RF", "20OT", "40OT", "20FR", "40FR"] },
+        "serviceType": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "currency": { "type": "string", "enum": ["USD", "EUR", "INR", "GBP"] },
+        "baseOceanFreight": { "type": "number" },
+        "bafFuel": { "type": "number" },
+        "lssLowSulfur": { "type": "number" },
+        "originThc": { "type": "number" },
+        "destinationThc": { "type": "number" },
+        "docFee": { "type": "number" },
+        "sealFee": { "type": "number" },
+        "extraSurcharges": { "type": "number" },
+        "transitDays": { "type": "number" },
+        "freeDays": { "type": "number" },
+        "validUntil": { "type": "string", "maxLength": 20 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "uid",
+        "carrierId",
+        "carrierName",
+        "originCode",
+        "destinationCode",
+        "containerSize",
+        "serviceType",
+        "currency",
+        "baseOceanFreight",
+        "bafFuel",
+        "lssLowSulfur",
+        "originThc",
+        "destinationThc",
+        "docFee",
+        "sealFee",
+        "extraSurcharges",
+        "validUntil",
+        "createdAt"
+      ]
+    },
+    "SavedLane": {
+      "title": "SavedLane",
+      "description": "Private saved shipping lane search preset owned by a user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "query": { "type": "object" },
+        "savedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "label", "query", "savedAt"]
+    },
+    "LoginLog": {
+      "title": "LoginLog",
+      "description": "Immutable login audit log created when a user authenticates with Google.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "providerId": { "type": "string", "enum": ["google.com"] },
+        "userAgent": { "type": "string", "maxLength": 300 },
+        "loginAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "providerId", "userAgent", "loginAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "User role and approval status document."
+    },
+    "/users/{uid}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateProfile" },
+      "description": "Isolated PII profile (email, photoUrl) accessible only to owner or admin."
+    },
+    "/users/{uid}/tariffs/{tariffId}": {
+      "schema": { "$ref": "#/entities/ContractTariff" },
+      "description": "User-private contract rate sheet entries."
+    },
+    "/users/{uid}/savedLanes/{laneId}": {
+      "schema": { "$ref": "#/entities/SavedLane" },
+      "description": "User-private saved shipping lane presets."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Trusted admin UID registry."
+    },
+    "/loginLogs/{logId}": {
+      "schema": { "$ref": "#/entities/LoginLog" },
+      "description": "Immutable login history logs for future admin tracking."
+    }
+  }
+}

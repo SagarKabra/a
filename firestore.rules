@@ -1,0 +1,301 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'datapro.vandana@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isUserApproved(uid) {
+      return exists(/databases/$(database)/documents/users/$(uid)) &&
+        get(/databases/$(database)/documents/users/$(uid)).data.accessStatus == 'approved';
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUserAccount(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'accessStatus', 'createdAt', 'lastLoginAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'role', 'accessStatus', 'createdAt', 'lastLoginAt']) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.role in ['admin', 'member'] &&
+        data.accessStatus in ['approved', 'pending', 'revoked'] &&
+        data.createdAt is timestamp &&
+        data.lastLoginAt is timestamp;
+    }
+
+    function isValidPrivateProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'photoUrl', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 1000)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTariff(data) {
+      return data.keys().hasAll([
+          'id', 'uid', 'carrierId', 'carrierName', 'originCode', 'destinationCode',
+          'containerSize', 'serviceType', 'currency', 'baseOceanFreight', 'bafFuel',
+          'lssLowSulfur', 'originThc', 'destinationThc', 'docFee', 'sealFee',
+          'extraSurcharges', 'validUntil', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'uid', 'carrierId', 'carrierName', 'originCode', 'destinationCode',
+          'containerSize', 'serviceType', 'currency', 'baseOceanFreight', 'bafFuel',
+          'lssLowSulfur', 'originThc', 'destinationThc', 'docFee', 'sealFee',
+          'extraSurcharges', 'transitDays', 'freeDays', 'validUntil', 'notes', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.uid) &&
+        data.carrierId in ['maersk', 'hlag', 'cma', 'msc', 'evergreen', 'one', 'onego', 'wanhai', 'cosco'] &&
+        data.carrierName is string && data.carrierName.size() >= 1 && data.carrierName.size() <= 80 &&
+        data.originCode is string && data.originCode.matches('^[A-Z0-9]{4,8}$') &&
+        data.destinationCode is string && data.destinationCode.matches('^[A-Z0-9]{4,8}$') &&
+        data.containerSize in ['20GP', '40GP', '40HC', '45HC', '20RF', '40RF', '20OT', '40OT', '20FR', '40FR'] &&
+        data.serviceType is string && data.serviceType.size() >= 1 && data.serviceType.size() <= 60 &&
+        data.currency in ['USD', 'EUR', 'INR', 'GBP'] &&
+        data.baseOceanFreight is number && data.baseOceanFreight > 0 && data.baseOceanFreight <= 10000000 &&
+        data.bafFuel is number && data.bafFuel >= 0 && data.bafFuel <= 10000000 &&
+        data.lssLowSulfur is number && data.lssLowSulfur >= 0 && data.lssLowSulfur <= 10000000 &&
+        data.originThc is number && data.originThc >= 0 && data.originThc <= 10000000 &&
+        data.destinationThc is number && data.destinationThc >= 0 && data.destinationThc <= 10000000 &&
+        data.docFee is number && data.docFee >= 0 && data.docFee <= 10000000 &&
+        data.sealFee is number && data.sealFee >= 0 && data.sealFee <= 10000000 &&
+        data.extraSurcharges is number && data.extraSurcharges >= 0 && data.extraSurcharges <= 10000000 &&
+        (!('transitDays' in data) || data.transitDays == null || (data.transitDays is number && data.transitDays >= 0 && data.transitDays <= 365)) &&
+        (!('freeDays' in data) || data.freeDays == null || (data.freeDays is number && data.freeDays >= 0 && data.freeDays <= 180)) &&
+        data.validUntil is string && data.validUntil.size() <= 20 &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 400)) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSavedLaneQuery(q) {
+      return q is map &&
+        q.keys().hasAll([
+          'originCode', 'originName', 'destinationCode', 'destinationName',
+          'serviceTerm', 'incoterm', 'containerSize', 'quantity',
+          'grossWeightKg', 'cargoNature', 'readyDate', 'currency',
+          'freeDaysRequested', 'includeLocalCharges'
+        ]) &&
+        q.keys().hasOnly([
+          'originCode', 'originName', 'destinationCode', 'destinationName',
+          'serviceTerm', 'incoterm', 'containerSize', 'quantity',
+          'grossWeightKg', 'cargoNature', 'imoClass', 'unNumber',
+          'reeferTempC', 'hsCode', 'commodity', 'readyDate', 'currency',
+          'freeDaysRequested', 'includeLocalCharges'
+        ]) &&
+        q.originCode is string && q.originCode.matches('^[A-Z0-9]{4,8}$') &&
+        q.originName is string && q.originName.size() <= 100 &&
+        q.destinationCode is string && q.destinationCode.matches('^[A-Z0-9]{4,8}$') &&
+        q.destinationName is string && q.destinationName.size() <= 100 &&
+        q.serviceTerm in ['CY-CY', 'DOOR-CY', 'CY-DOOR', 'DOOR-DOOR'] &&
+        q.incoterm in ['FOB', 'CIF', 'CFR', 'EXW', 'FCA', 'DAP', 'DDP'] &&
+        q.containerSize in ['20GP', '40GP', '40HC', '45HC', '20RF', '40RF', '20OT', '40OT', '20FR', '40FR'] &&
+        q.quantity is number && q.quantity >= 1 && q.quantity <= 100 &&
+        q.grossWeightKg is number && q.grossWeightKg >= 100 && q.grossWeightKg <= 50000 &&
+        q.cargoNature in ['GENERAL', 'REEFER', 'HAZARDOUS', 'OOG'] &&
+        (!('imoClass' in q) || (q.imoClass is string && q.imoClass.size() <= 20)) &&
+        (!('unNumber' in q) || (q.unNumber is string && q.unNumber.size() <= 20)) &&
+        (!('reeferTempC' in q) || (q.reeferTempC is number && q.reeferTempC >= -50 && q.reeferTempC <= 50)) &&
+        (!('hsCode' in q) || (q.hsCode is string && q.hsCode.size() <= 20)) &&
+        (!('commodity' in q) || (q.commodity is string && q.commodity.size() <= 100)) &&
+        q.readyDate is string && q.readyDate.size() <= 20 &&
+        q.currency in ['USD', 'EUR', 'INR', 'GBP'] &&
+        q.freeDaysRequested is number && q.freeDaysRequested >= 0 && q.freeDaysRequested <= 60 &&
+        q.includeLocalCharges is bool;
+    }
+
+    function isValidSavedLane(data) {
+      return data.keys().hasAll(['id', 'uid', 'label', 'query', 'savedAt']) &&
+        data.keys().hasOnly(['id', 'uid', 'label', 'query', 'savedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.uid) &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 120 &&
+        isValidSavedLaneQuery(data.query) &&
+        data.savedAt is timestamp;
+    }
+
+    function isValidLoginLog(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'providerId', 'userAgent', 'loginAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'providerId', 'userAgent', 'loginAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.providerId == 'google.com' &&
+        data.userAgent is string && data.userAgent.size() <= 300 &&
+        data.loginAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(uid) &&
+        isOwner(uid) &&
+        isValidUserAccount(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().lastLoginAt == request.time &&
+        incoming().accessStatus == 'approved' &&
+        (incoming().role == 'member' || (incoming().role == 'admin' && isAdmin()));
+
+      allow update: if isVerifiedUser() &&
+        isValidId(uid) &&
+        isValidUserAccount(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().lastLoginAt == request.time &&
+        (
+          isAdmin() ||
+          (isOwner(uid) && existing().accessStatus == 'approved' && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'lastLoginAt']))
+        );
+
+      allow delete: if false;
+
+      // Isolated PII profile
+      match /private/{docId} {
+        allow get: if isValidId(uid) && docId == 'profile' && (isOwner(uid) || isAdmin());
+        allow list: if false;
+
+        allow create: if isVerifiedUser() &&
+          isValidId(uid) &&
+          docId == 'profile' &&
+          isOwner(uid) &&
+          isValidPrivateProfile(incoming()) &&
+          incoming().uid == request.auth.uid &&
+          incoming().email == request.auth.token.email &&
+          incoming().updatedAt == request.time;
+
+        allow update: if isVerifiedUser() &&
+          isValidId(uid) &&
+          docId == 'profile' &&
+          isOwner(uid) &&
+          isValidPrivateProfile(incoming()) &&
+          incoming().uid == existing().uid &&
+          incoming().email == request.auth.token.email &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['email', 'photoUrl', 'updatedAt']);
+
+        allow delete: if false;
+      }
+
+      // Private user contract tariffs (Master Gate on parent accessStatus == 'approved')
+      match /tariffs/{tariffId} {
+        allow get: if isValidId(uid) && isValidId(tariffId) && (isOwner(uid) || isAdmin());
+        allow list: if isValidId(uid) && (isOwner(uid) || isAdmin());
+
+        allow create: if isVerifiedUser() &&
+          isValidId(uid) &&
+          isValidId(tariffId) &&
+          isOwner(uid) &&
+          isValidTariff(incoming()) &&
+          incoming().id == tariffId &&
+          incoming().uid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          isUserApproved(uid);
+
+        allow update: if isVerifiedUser() &&
+          isValidId(uid) &&
+          isValidId(tariffId) &&
+          isOwner(uid) &&
+          isValidTariff(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          isUserApproved(uid) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'carrierId', 'carrierName', 'originCode', 'destinationCode',
+            'containerSize', 'serviceType', 'currency', 'baseOceanFreight',
+            'bafFuel', 'lssLowSulfur', 'originThc', 'destinationThc',
+            'docFee', 'sealFee', 'extraSurcharges', 'transitDays',
+            'freeDays', 'validUntil', 'notes'
+          ]);
+
+        allow delete: if isVerifiedUser() &&
+          isValidId(uid) &&
+          isValidId(tariffId) &&
+          isOwner(uid) &&
+          isUserApproved(uid);
+      }
+
+      // Private user saved lanes (Master Gate on parent accessStatus == 'approved')
+      match /savedLanes/{laneId} {
+        allow get: if isValidId(uid) && isValidId(laneId) && (isOwner(uid) || isAdmin());
+        allow list: if isValidId(uid) && (isOwner(uid) || isAdmin());
+
+        allow create: if isVerifiedUser() &&
+          isValidId(uid) &&
+          isValidId(laneId) &&
+          isOwner(uid) &&
+          isValidSavedLane(incoming()) &&
+          incoming().id == laneId &&
+          incoming().uid == request.auth.uid &&
+          incoming().savedAt == request.time &&
+          isUserApproved(uid);
+
+        allow update: if false;
+
+        allow delete: if isVerifiedUser() &&
+          isValidId(uid) &&
+          isValidId(laneId) &&
+          isOwner(uid) &&
+          isUserApproved(uid);
+      }
+    }
+
+    // Immutable login audit logs
+    match /loginLogs/{logId} {
+      allow get: if isValidId(logId) && isSignedIn() && (existing().uid == request.auth.uid || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && existing().uid == request.auth.uid);
+
+      allow create: if isVerifiedUser() &&
+        isValidId(logId) &&
+        isValidLoginLog(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().email == request.auth.token.email &&
+        incoming().loginAt == request.time;
+
+      allow update, delete: if false;
+    }
+  }
+}
