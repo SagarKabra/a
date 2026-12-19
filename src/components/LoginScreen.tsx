@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { signInWithPopup, signOut } from 'firebase/auth';
 import {
-  Anchor,
   Ban,
   Check,
   Clock,
@@ -17,6 +16,7 @@ import {
 import firebaseConfig from '../../firebase-applet-config.json';
 import { auth, googleProvider } from '../firebase';
 import type { AccessStatus } from '../services/firestoreWorkspace';
+import { SkShippingLogoMark } from './MaritimeVisuals';
 
 interface LoginScreenProps {
   onExplicitGoogleSignIn: () => void;
@@ -288,48 +288,48 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-between p-6">
-      <div className="max-w-md w-full m-auto bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="bg-slate-900 px-6 py-5 flex items-center gap-3">
-          <Anchor className="w-5 h-5 text-sky-400 shrink-0" />
+    <div className="min-h-screen maritime-canvas flex flex-col justify-between p-6">
+      <div className="max-w-md w-full m-auto glass-panel rounded-2xl overflow-hidden">
+        <div className="maritime-sidebar px-6 py-5 flex items-center gap-3.5">
+          <SkShippingLogoMark className="w-11 h-7 shrink-0" />
           <div>
             <h1 className="font-display text-lg font-bold text-white tracking-tight">
-              CargoRate Hub
+              SK Shipping · CargoRate Hub
             </h1>
-            <p className="text-xs text-slate-300">
+            <p className="text-xs text-sky-200/85">
               Multi-Carrier Container Rate & Surcharge Portal
             </p>
           </div>
         </div>
 
-        <div className="p-6 space-y-5">
+        <div className="p-6 space-y-5 bg-white/85">
           {blockedStatus ? (
             renderBlockedView()
           ) : (
             <>
               <div className="space-y-1.5">
-                <div className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600">
-                  <Lock className="w-3.5 h-3.5 text-slate-500" />
+                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1A3554]">
+                  <Lock className="w-3.5 h-3.5 text-[#134B70]" />
                   <span>Sign in required to access freight rates</span>
                 </div>
-                <p className="text-xs text-slate-500 leading-relaxed">
+                <p className="text-xs text-[#4C6580] leading-relaxed">
                   Authenticate with your Google account to compare live carrier rates across 9 shipping lines, sync your private contract rate sheets, and export Excel quotes. New accounts require administrator approval.
                 </p>
               </div>
 
               {errorMsg && (
-                <div className="px-3.5 py-3 text-xs text-red-800 bg-red-50 border border-red-200 rounded-md space-y-2.5">
+                <div className="px-3.5 py-3 text-xs text-red-800 bg-red-50 border border-red-200 rounded-xl space-y-2.5">
                   <div>{errorMsg}</div>
                   {unauthorizedDomain && (
                     <div className="pt-2 border-t border-red-200/80 space-y-2">
-                      <div className="flex items-center justify-between gap-2 bg-white border border-red-200 rounded px-2.5 py-1.5">
+                      <div className="flex items-center justify-between gap-2 bg-white border border-red-200 rounded-lg px-2.5 py-1.5">
                         <span className="font-mono text-[11px] text-slate-800 truncate">
                           {unauthorizedDomain}
                         </span>
                         <button
                           type="button"
                           onClick={handleCopyDomain}
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-700 hover:text-sky-900 shrink-0"
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#134B70] hover:text-[#0B1F38] shrink-0"
                         >
                           {copied ? (
                             <>
@@ -348,7 +348,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                         href={authorizedDomainsUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-800 hover:underline"
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#134B70] hover:underline"
                       >
                         Add this domain in Firebase Authentication Settings
                         <ExternalLink className="w-3 h-3" />
@@ -362,7 +362,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 type="button"
                 onClick={handleGoogleLogin}
                 disabled={signingIn}
-                className="w-full h-11 px-4 inline-flex items-center justify-center gap-2.5 text-sm font-semibold text-white bg-slate-900 rounded-md hover:bg-slate-800 disabled:opacity-60 transition-colors"
+                className="teal-cta w-full h-11 px-4 inline-flex items-center justify-center gap-2.5 text-sm font-semibold text-white rounded-xl disabled:opacity-60 transition-all"
               >
                 <svg
                   className="w-4 h-4 shrink-0"
@@ -377,7 +377,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 {signingIn ? 'Signing in with Google...' : 'Continue with Google'}
               </button>
 
-              <p className="text-[11px] text-slate-400 text-center">
+              <p className="text-[11px] text-[#5B738E] text-center">
                 Your contract tariffs and saved lanes are stored privately per Google account.
               </p>
             </>

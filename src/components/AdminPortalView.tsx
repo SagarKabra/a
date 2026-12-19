@@ -255,78 +255,80 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Top KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200 rounded-lg p-4">
-          <div className="text-xs text-slate-500">Registered Accounts</div>
-          <div className="mt-1 text-2xl font-bold text-slate-900 font-mono tabular-nums">
-            {counts.totalUsers}
-          </div>
-          <div className="mt-1 text-[11px] text-slate-500 tabular-nums">
-            {counts.approved} active approved
-          </div>
-        </div>
-        <div className="bg-white border border-slate-200 rounded-lg p-4">
-          <div className="text-xs text-slate-500">Pending Approvals</div>
-          <div className="mt-1 text-2xl font-bold text-amber-700 font-mono tabular-nums">
-            {counts.pending}
-          </div>
-          <div className="mt-1 text-[11px] text-slate-500">
-            Awaiting admin decision
-          </div>
-        </div>
-        <div className="bg-white border border-slate-200 rounded-lg p-4">
-          <div className="text-xs text-slate-500">Declined / Restricted / Banned</div>
-          <div className="mt-1 text-2xl font-bold text-slate-900 font-mono tabular-nums">
-            {counts.blocked}
-          </div>
-          <div className="mt-1 text-[11px] text-slate-500">
-            Blocked from rate portal
-          </div>
-        </div>
-        <div className="bg-white border border-slate-200 rounded-lg p-4">
-          <div className="text-xs text-slate-500">Tracked Rate Searches</div>
-          <div className="mt-1 text-2xl font-bold text-sky-700 font-mono tabular-nums">
-            {counts.searches}
-          </div>
-          <div className="mt-1 text-[11px] text-slate-500">
-            Latest quotes by user
-          </div>
-        </div>
-      </div>
-
-      {/* Main Admin Workspace Card */}
-      <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900">
-              Admin Access Control & Search Audit
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Approve, decline, restrict, suspend, or ban accounts, promote trusted admins, and review the latest shipping searches run by each user.
+      {/* Hero Banner & Top KPI Strip */}
+      <section className="hero-banner-surface rounded-2xl p-5 sm:p-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="border-l-2 border-[#0F2744]/25 pl-4 space-y-1">
+            <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#0B1F38]">
+              Admin Portal
+            </h1>
+            <p className="text-xs sm:text-sm text-[#3E5875]">
+              Approve, decline, restrict, suspend, or ban accounts, manage admin roles, and inspect latest user searches.
             </p>
           </div>
           <button
             type="button"
             onClick={loadData}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 h-10 px-4 text-xs font-semibold text-[#0B1F38] bg-white border border-[#C2D6EA] rounded-lg hover:bg-[#EAF3FC] transition-colors whitespace-nowrap shrink-0"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 text-[#134B70] ${loading ? 'animate-spin' : ''}`} />
             {loading ? 'Refreshing...' : 'Refresh Records'}
           </button>
         </div>
 
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="glass-panel rounded-xl p-4">
+            <div className="text-xs font-medium text-[#4C6580]">Registered Accounts</div>
+            <div className="mt-1 text-2xl font-bold text-[#0B1F38] font-mono tabular-nums">
+              {counts.totalUsers}
+            </div>
+            <div className="mt-1 text-[11px] text-[#5B738E] tabular-nums">
+              {counts.approved} active approved
+            </div>
+          </div>
+          <div className="glass-panel rounded-xl p-4">
+            <div className="text-xs font-medium text-[#4C6580]">Pending Approvals</div>
+            <div className="mt-1 text-2xl font-bold text-amber-700 font-mono tabular-nums">
+              {counts.pending}
+            </div>
+            <div className="mt-1 text-[11px] text-[#5B738E]">
+              Awaiting admin decision
+            </div>
+          </div>
+          <div className="glass-panel rounded-xl p-4">
+            <div className="text-xs font-medium text-[#4C6580]">Declined / Restricted / Banned</div>
+            <div className="mt-1 text-2xl font-bold text-[#0B1F38] font-mono tabular-nums">
+              {counts.blocked}
+            </div>
+            <div className="mt-1 text-[11px] text-[#5B738E]">
+              Blocked from rate portal
+            </div>
+          </div>
+          <div className="glass-panel rounded-xl p-4">
+            <div className="text-xs font-medium text-[#4C6580]">Tracked Rate Searches</div>
+            <div className="mt-1 text-2xl font-bold text-[#134B70] font-mono tabular-nums">
+              {counts.searches}
+            </div>
+            <div className="mt-1 text-[11px] text-[#5B738E]">
+              Latest quotes by user
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Main Admin Workspace Card */}
+      <div className="glass-panel rounded-2xl overflow-hidden">
         {/* Sub-Navigation & Search Filter */}
-        <div className="px-5 py-3 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-md">
+        <div className="px-5 py-3.5 border-b border-[#D5E3F1] bg-white/65 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-[#E4EDF7] border border-[#CADBEB] rounded-xl">
             <button
               type="button"
               onClick={() => setSubTab('users')}
-              className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
                 subTab === 'users'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-[#0F2744] text-white shadow-xs'
+                  : 'text-[#395573] hover:text-[#0B1F38]'
               }`}
             >
               Users & Approvals ({data.users.length})
@@ -334,10 +336,10 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
             <button
               type="button"
               onClick={() => setSubTab('searches')}
-              className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
                 subTab === 'searches'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-[#0F2744] text-white shadow-xs'
+                  : 'text-[#395573] hover:text-[#0B1F38]'
               }`}
             >
               Latest User Searches ({data.searchLogs.length})
@@ -345,10 +347,10 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
             <button
               type="button"
               onClick={() => setSubTab('logins')}
-              className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
                 subTab === 'logins'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-[#0F2744] text-white shadow-xs'
+                  : 'text-[#395573] hover:text-[#0B1F38]'
               }`}
             >
               Login History ({data.loginLogs.length})
@@ -356,7 +358,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
           </div>
 
           <div className="relative w-full sm:w-72">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-[#647D99] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchTerm}
@@ -366,7 +368,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
                   ? 'Filter by user, origin, or dest port...'
                   : 'Filter by name, email, or UID...'
               }
-              className="w-full h-9 pl-8 pr-3 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-sky-600"
+              className="w-full h-9 pl-8 pr-3 text-xs bg-white border border-[#C2D6EA] rounded-lg text-[#0B1F38] focus:outline-none focus:ring-2 focus:ring-[#16556F]"
             />
           </div>
         </div>

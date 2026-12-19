@@ -91,7 +91,7 @@ export const PortPicker: React.FC<PortPickerProps> = ({
 
   return (
     <div ref={containerRef} className="relative">
-      <label className="block text-xs font-medium text-slate-700 mb-1.5">
+      <label className="block text-xs font-medium text-[#3B5572] mb-1.5">
         {label}
       </label>
 
@@ -99,33 +99,33 @@ export const PortPicker: React.FC<PortPickerProps> = ({
         type="button"
         onClick={() => (open ? setOpen(false) : openDropdown())}
         aria-expanded={open}
-        className={`w-full h-10 px-3 flex items-center justify-between gap-2 text-left bg-white border rounded-md transition-colors ${
+        className={`w-full h-10 px-3 flex items-center justify-between gap-2 text-left bg-white border rounded-lg transition-colors ${
           open
-            ? 'border-sky-600 ring-2 ring-sky-600/20'
-            : 'border-slate-300 hover:border-slate-400'
+            ? 'border-[#16556F] ring-2 ring-[#16556F]/20'
+            : 'border-[#C5D8EC] hover:border-[#8AB0D6]'
         }`}
       >
         <div className="flex items-center gap-2 min-w-0">
-          <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-          <span className="font-mono text-xs font-semibold text-sky-800 shrink-0">
+          <MapPin className="w-3.5 h-3.5 text-[#517294] shrink-0" />
+          <span className="font-mono text-xs font-bold text-[#0E3A51] shrink-0">
             {code || '-----'}
           </span>
-          <span className="text-slate-300 shrink-0">·</span>
-          <span className="text-xs text-slate-700 truncate">
+          <span className="text-[#B8CCE0] shrink-0">·</span>
+          <span className="text-xs text-[#284462] truncate">
             {name || 'Select port'}
           </span>
         </div>
         <ChevronDown
-          className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${
+          className={`w-4 h-4 text-[#5D7B9B] shrink-0 transition-transform ${
             open ? 'rotate-180' : ''
           }`}
         />
       </button>
 
       {open && (
-        <div className="absolute z-50 left-0 right-0 mt-1.5 bg-white border border-slate-200 rounded-md shadow-xl overflow-hidden">
-          <div className="p-2 border-b border-slate-100 bg-slate-50 flex items-center gap-2">
-            <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+        <div className="absolute z-50 left-0 right-0 mt-1.5 bg-white border border-[#BBD0E6] rounded-xl shadow-xl overflow-hidden">
+          <div className="p-2 border-b border-[#E3EDF7] bg-[#F4F8FD] flex items-center gap-2">
+            <Search className="w-3.5 h-3.5 text-[#5E7C9C] shrink-0" />
             <input
               ref={inputRef}
               type="text"
@@ -136,11 +136,11 @@ export const PortPicker: React.FC<PortPickerProps> = ({
               }}
               onKeyDown={handleKeyDown}
               placeholder={placeholder}
-              className="w-full text-xs bg-transparent text-slate-900 placeholder:text-slate-400 focus:outline-none"
+              className="w-full text-xs bg-transparent text-[#0B1F38] placeholder:text-[#7B95B0] focus:outline-none"
             />
           </div>
 
-          <ul className="max-h-64 overflow-y-auto divide-y divide-slate-100">
+          <ul className="max-h-64 overflow-y-auto divide-y divide-[#EEF4FB]">
             {filtered.map((port, idx) => {
               const selected = port.code === code;
               const highlighted = idx === highlightIdx;
@@ -152,22 +152,22 @@ export const PortPicker: React.FC<PortPickerProps> = ({
                     onClick={() => handlePick(port.code, `${port.name}, ${port.country}`)}
                     className={`w-full px-3 py-2 flex items-center justify-between gap-3 text-left text-xs transition-colors ${
                       highlighted
-                        ? 'bg-sky-50 text-slate-950'
+                        ? 'bg-[#E5F0FA] text-[#0B1F38]'
                         : selected
-                          ? 'bg-slate-50 text-slate-900'
-                          : 'text-slate-700 hover:bg-slate-50'
+                          ? 'bg-[#F3F8FE] text-[#0B1F38]'
+                          : 'text-[#284462] hover:bg-[#F3F8FE]'
                     }`}
                   >
                     <div className="min-w-0">
-                      <div className="font-medium text-slate-900 truncate">
+                      <div className="font-medium text-[#0B1F38] truncate">
                         {port.name}
                       </div>
-                      <div className="text-[11px] text-slate-500 truncate">
+                      <div className="text-[11px] text-[#5B738E] truncate">
                         {port.country}
                         {port.region ? ` · ${port.region}` : ''}
                       </div>
                     </div>
-                    <span className="font-mono text-xs font-semibold text-sky-800 shrink-0">
+                    <span className="font-mono text-xs font-bold text-[#134B70] shrink-0">
                       {port.code}
                     </span>
                   </button>
